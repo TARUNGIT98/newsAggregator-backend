@@ -84,7 +84,7 @@ This backend serves as the core API for a personalized news aggregator applicati
 
    # NewsAPI configuration
 
-   newsapi.apiKey=fdb30567ea9649d7ab7dac3755e3a355
+   newsapi.apiKey=${NEWSAPI\_KEY}
 
    newsapi.baseUrl=https://newsapi.org/v2/top-headlines
 
@@ -123,7 +123,7 @@ When deploying to Render, set the following environment variables in the Render 
 
   Copy
 
-  jdbc:postgresql://dpg-cvfaaqlsvqrc73cutt9g-a.ohio-postgres.render.com:5432/newsaggregator\_db?user=newsaggregator\_db\_user&password=ooxgFozD5LlONUyAlnZKg0U0tGVUShFp
+  jdbc:postgresql://<host>:5432/<db>
 
 - **DATABASE\_USER:**
   render-user
