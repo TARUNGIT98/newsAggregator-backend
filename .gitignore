@@ -31,3 +31,14 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Local secrets (Neon connection strings)
+.env
+.env.*
+.neon
+node_modules/
+
+### Neon CLI tooling (Node; not used by the Spring app)
+package.json
+package-lock.json
+neon.ts
