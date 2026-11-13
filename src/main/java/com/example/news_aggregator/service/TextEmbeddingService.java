@@ -1,59 +1,99 @@
 package com.example.news_aggregator.service;
 
-import ai.djl.Application;
-import ai.djl.ModelException;
+import ai.djl.MalformedModelException;
 import ai.djl.inference.Predictor;
 import ai.djl.repository.zoo.Criteria;
-import ai.djl.repository.zoo.ModelZoo;
+import ai.djl.repository.zoo.ModelNotFoundException;
 import ai.djl.repository.zoo.ZooModel;
-import ai.djl.huggingface.tokenizers.HuggingFaceTokenizer;
 import ai.djl.translate.TranslateException;
-import ch.qos.logback.core.subst.Tokenizer;
+import jakarta.annotation.PreDestroy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
-import jakarta.annotation.PostConstruct;
 import java.io.IOException;
 import java.util.List;
 
+/**
+ * Sentence embeddings with all-MiniLM-L6-v2 on ONNX Runtime (384 dimensions, ~90 MB).
+ *
+ * The model loads lazily rather than in @PostConstruct: a failed load used to take the
+ * whole app down at startup. Now the API comes up first and only ranking waits for the model.
+ */
 @Service
-public class TextEmbeddingService
-{
-    private ZooModel<String,float[]> model;
-    private Predictor<String,float[]> predictor;
-    private HuggingFaceTokenizer tokenizer; // bert-base-uncased
+public class TextEmbeddingService {
 
-    @PostConstruct
-    public void init() throws ModelException , IOException
-    {
-        Criteria<String,float[]> criteria = Criteria.builder()
-                .setTypes(String.class,float[].class)
-                .optApplication(Application.NLP.TEXT_EMBEDDING)
-                //.optFilter("model_name","sentence-transformers/all-MiniLM-L6-v2")
-                .build();
-        model = ModelZoo.loadModel(criteria);
-        predictor = model.newPredictor();
+    private static final Logger log = LoggerFactory.getLogger(TextEmbeddingService.class);
 
-        System.out.println("Model loaded: " + model.getName());
+    // Pinned explicitly. With no model named, DJL picked a default that failed to load.
+    private static final String MODEL_URL =
+            "djl://ai.djl.huggingface.onnxruntime/sentence-transformers/all-MiniLM-L6-v2";
 
-        tokenizer = HuggingFaceTokenizer.newInstance("bert-base-uncased");
+    private final boolean warmup;
+    private volatile ZooModel<String, float[]> model;
 
+    public TextEmbeddingService(@Value("${app.embeddings.warmup:true}") boolean warmup) {
+        this.warmup = warmup;
     }
 
-    public float[] getEmbedding(String text) throws TranslateException
-    {
-        // Tokenize the input text (returns List<String>)
-        List<String> tokenList = tokenizer.tokenize(text);
+    /** Start loading once the app is serving, so the first personalised request is quick. */
+    @EventListener(ApplicationReadyEvent.class)
+    public void warmUp() {
+        if (!warmup) {
+            return;
+        }
+        Thread loader = new Thread(() -> {
+            try {
+                model();
+            } catch (Exception e) {
+                log.warn("Embedding model warm-up failed; will retry on first use: {}", e.toString());
+            }
+        }, "embedding-warmup");
+        loader.setDaemon(true);
+        loader.start();
+    }
 
-        // Convert List<String> to String[] explicitly
-        String[] tokens = tokenList.toArray(new String[tokenList.size()]);
+    public boolean isReady() {
+        return model != null;
+    }
 
-        // Print tokens for debugging
-        System.out.println("Tokens: " + String.join(", ", tokens));
+    /** Embeds all texts in one batch. Predictors aren't thread-safe, so each call gets its own. */
+    public List<float[]> embed(List<String> texts)
+            throws ModelNotFoundException, MalformedModelException, IOException, TranslateException {
+        try (Predictor<String, float[]> predictor = model().newPredictor()) {
+            return predictor.batchPredict(texts);
+        }
+    }
 
-        // Convert tokens back to a single string before embedding (adjust if necessary)
-        String tokenizedText = String.join(" ", tokens);
+    private ZooModel<String, float[]> model()
+            throws ModelNotFoundException, MalformedModelException, IOException {
+        ZooModel<String, float[]> loaded = model;
+        if (loaded != null) {
+            return loaded;
+        }
+        synchronized (this) {
+            if (model == null) {
+                long start = System.currentTimeMillis();
+                model = Criteria.builder()
+                        .setTypes(String.class, float[].class)
+                        .optModelUrls(MODEL_URL)
+                        .optEngine("OnnxRuntime")
+                        .build()
+                        .loadModel();
+                log.info("Embedding model {} loaded in {} ms", model.getName(),
+                        System.currentTimeMillis() - start);
+            }
+            return model;
+        }
+    }
 
-        // Get embeddings
-        return predictor.predict(tokenizedText);
+    @PreDestroy
+    public void close() {
+        if (model != null) {
+            model.close();
+        }
     }
 }

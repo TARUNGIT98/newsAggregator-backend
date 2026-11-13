@@ -44,6 +44,13 @@
 		</dependency>
 
 
+		<!-- ONNX Runtime engine: small and CPU-only, enough for sentence embeddings -->
+		<dependency>
+			<groupId>ai.djl.onnxruntime</groupId>
+			<artifactId>onnxruntime-engine</artifactId>
+			<version>0.32.0</version>
+		</dependency>
+
 		<!-- Spring Boot and other dependencies -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
@@ -60,6 +67,12 @@
 		<dependency>
 			<groupId>org.postgresql</groupId>
 			<artifactId>postgresql</artifactId>
+			<scope>runtime</scope>
+		</dependency>
+		<!-- In-memory database for the "local" profile and tests -->
+		<dependency>
+			<groupId>com.h2database</groupId>
+			<artifactId>h2</artifactId>
 			<scope>runtime</scope>
 		</dependency>
 		<dependency>
