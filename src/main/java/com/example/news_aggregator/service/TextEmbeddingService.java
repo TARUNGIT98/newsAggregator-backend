@@ -81,6 +81,13 @@ public class TextEmbeddingService {
                         .setTypes(String.class, float[].class)
                         .optModelUrls(MODEL_URL)
                         .optEngine("OnnxRuntime")
+                        // One thread each: the free instance has a fraction of a CPU, and every
+                        // extra ONNX thread brings its own memory arena.
+                        .optOption("interOpNumThreads", "1")
+                        .optOption("intraOpNumThreads", "1")
+                        // The arena and pattern caches pre-allocate for throughput we don't need
+                        .optOption("cpuArenaAllocator", "false")
+                        .optOption("memoryPatternOptimization", "false")
                         .build()
                         .loadModel();
                 log.info("Embedding model {} loaded in {} ms", model.getName(),

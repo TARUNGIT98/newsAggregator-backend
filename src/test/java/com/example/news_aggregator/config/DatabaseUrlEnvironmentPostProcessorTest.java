@@ -27,4 +27,13 @@ class DatabaseUrlEnvironmentPostProcessorTest {
 
         assertEquals("jdbc:postgresql://localhost:5433/news", props.get("spring.datasource.url"));
     }
+
+    @Test
+    void cleansValuesPastedFromEnvFiles() {
+        String url = "postgresql://u:p@host/db?sslmode=require";
+        assertEquals(url, DatabaseUrlEnvironmentPostProcessor.clean("DATABASE_URL", "\"" + url + "\""));
+        assertEquals(url, DatabaseUrlEnvironmentPostProcessor.clean("DATABASE_URL", " '" + url + "' \n"));
+        assertEquals(url, DatabaseUrlEnvironmentPostProcessor.clean("DATABASE_URL", "DATABASE_URL=\"" + url + "\""));
+        assertEquals(url, DatabaseUrlEnvironmentPostProcessor.clean("DATABASE_URL", url));
+    }
 }

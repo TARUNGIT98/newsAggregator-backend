@@ -30,13 +30,43 @@ public class DatabaseUrlEnvironmentPostProcessor implements EnvironmentPostProce
     @Override
     public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
         for (String name : SOURCES) {
-            String value = environment.getProperty(name);
+            String value = clean(name, environment.getProperty(name));
             if (value != null && (value.startsWith("postgres://") || value.startsWith("postgresql://"))) {
                 environment.getPropertySources().addFirst(
                         new MapPropertySource("neonDatabaseUrl", toDatasourceProperties(value)));
                 return;
             }
         }
+        String configuredUrl;
+        try {
+            configuredUrl = environment.getProperty("spring.datasource.url");
+        } catch (IllegalArgumentException unresolvedPlaceholder) {
+            configuredUrl = null;
+        }
+        if (configuredUrl == null || configuredUrl.isBlank() || !configuredUrl.startsWith("jdbc:")) {
+            // Fail with a readable reason instead of a placeholder-resolution stack trace
+            throw new IllegalStateException("No usable database URL: set DATABASE_URL_UNPOOLED or DATABASE_URL "
+                    + "to the Postgres connection string (postgresql://... or jdbc:postgresql://...), "
+                    + "or run with the 'local' profile.");
+        }
+    }
+
+    /**
+     * Tolerates values pasted from a .env file into a dashboard: surrounding whitespace, quotes,
+     * or the whole NAME=value line. A quoted value used to slip past the check and stop startup.
+     */
+    static String clean(String name, String value) {
+        if (value == null) {
+            return null;
+        }
+        String v = value.strip();
+        if (v.startsWith(name + "=")) {
+            v = v.substring(name.length() + 1).strip();
+        }
+        if (v.length() >= 2 && (v.charAt(0) == '"' || v.charAt(0) == '\'') && v.charAt(v.length() - 1) == v.charAt(0)) {
+            v = v.substring(1, v.length() - 1).strip();
+        }
+        return v;
     }
 
     static Map<String, Object> toDatasourceProperties(String databaseUrl) {
