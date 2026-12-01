@@ -2,19 +2,22 @@ package com.example.news_aggregator.controller;
 
 import com.example.news_aggregator.model.UserPreference;
 import com.example.news_aggregator.service.UserPreferenceService;
-import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/** The signed-in user's own interests and saved app state. There is no way to name another user. */
 @RestController
 @RequestMapping("/api/preferences")
 public class UserPreferenceController {
 
-    private static final int MAX_INTERESTS_LENGTH = 500;
+    // Matches the column's default varchar(255)
+    private static final int MAX_INTERESTS_LENGTH = 255;
+    private static final int MAX_STATE_LENGTH = 200_000;
 
     private final UserPreferenceService service;
 
@@ -22,24 +25,31 @@ public class UserPreferenceController {
         this.service = service;
     }
 
-    /** Creates or replaces a user's interests, e.g. {"preferredCategories": "AI chips, Formula 1"}. */
-    @PostMapping("/update/{userId}")
-    public UserPreference updatePreference(@PathVariable String userId,
-                                           @RequestBody UserPreference preference) {
-        String interests = preference.getPreferredCategories();
-        if (userId.isBlank() || interests == null || interests.isBlank()) {
-            throw new IllegalArgumentException("Both a user ID and some interests are required.");
+    /** interests: comma-separated, e.g. "AI chips, Formula 1". state: the app's JSON blob. */
+    public record PreferencesView(String interests, String state) {
+        static PreferencesView of(UserPreference p) {
+            return new PreferencesView(p.getPreferredCategories(), p.getState());
         }
-        if (interests.length() > MAX_INTERESTS_LENGTH) {
-            throw new IllegalArgumentException("Interests must be at most " + MAX_INTERESTS_LENGTH + " characters.");
-        }
-        return service.savePreference(userId.trim(), interests.trim());
     }
 
-    @GetMapping("/{userId}")
-    public ResponseEntity<UserPreference> getPreference(@PathVariable String userId) {
-        return service.getPreferenceByUserId(userId.trim())
-                .map(ResponseEntity::ok)
-                .orElse(ResponseEntity.notFound().build());
+    @GetMapping("/me")
+    public PreferencesView mine(@AuthenticationPrincipal Jwt jwt) {
+        return service.getPreferenceByUserId(jwt.getSubject())
+                .map(PreferencesView::of)
+                .orElse(new PreferencesView(null, null));
+    }
+
+    /** Fields left out (null) are kept; an empty interests string clears them. */
+    @PutMapping("/me")
+    public PreferencesView update(@AuthenticationPrincipal Jwt jwt, @RequestBody PreferencesView body) {
+        String interests = body.interests() == null ? null : body.interests().strip();
+        if (interests != null && interests.length() > MAX_INTERESTS_LENGTH) {
+            throw new IllegalArgumentException("Interests must be at most " + MAX_INTERESTS_LENGTH + " characters.");
+        }
+        String state = body.state();
+        if (state != null && (state.length() > MAX_STATE_LENGTH || !state.strip().startsWith("{"))) {
+            throw new IllegalArgumentException("Saved state must be a JSON object under 200 KB.");
+        }
+        return PreferencesView.of(service.save(jwt.getSubject(), interests, state));
     }
 }

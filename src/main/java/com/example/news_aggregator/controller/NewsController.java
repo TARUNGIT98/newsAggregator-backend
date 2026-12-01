@@ -8,6 +8,8 @@ import com.example.news_aggregator.service.UserPreferenceService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -35,10 +37,15 @@ public class NewsController {
         this.aiFilteringService = aiFilteringService;
     }
 
+    /**
+     * Open to guests. With ranked=true and a signed-in user who has interests, Alfred ranks
+     * the stories against those interests and keeps the closest matches.
+     */
     @GetMapping
     public List<Article> getNews(@RequestParam(required = false) String category,
-                                 @RequestParam(required = false) String userId,
-                                 @RequestParam(required = false) String country) {
+                                 @RequestParam(required = false) String country,
+                                 @RequestParam(defaultValue = "false") boolean ranked,
+                                 @AuthenticationPrincipal Jwt jwt) {
         // Blank values fall back to defaults; older clients sent category="" on first load.
         String cat = normalise(category, "general");
         String cc = normalise(country, "us");
@@ -51,16 +58,17 @@ public class NewsController {
 
         List<Article> articles = newsFetcherService.fetch(cat, cc);
 
-        if (userId != null && !userId.isBlank()) {
+        if (ranked && jwt != null) {
             Optional<UserPreference> preference = Optional.empty();
             try {
-                preference = userPreferenceService.getPreferenceByUserId(userId.trim());
+                preference = userPreferenceService.getPreferenceByUserId(jwt.getSubject());
             } catch (DataAccessException e) {
                 // A database outage shouldn't take the news feed down with it
                 log.warn("Preferences unavailable, serving unranked feed: {}", e.getMostSpecificCause().toString());
             }
-            if (preference.isPresent()) {
-                articles = aiFilteringService.rankByPreferences(articles, preference.get().getPreferredCategories());
+            String interests = preference.map(UserPreference::getPreferredCategories).orElse(null);
+            if (interests != null && !interests.isBlank()) {
+                articles = aiFilteringService.rankByPreferences(articles, interests);
             }
         }
         return articles;
