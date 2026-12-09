@@ -81,15 +81,16 @@ public class AuthService {
     @Transactional(readOnly = true)
     public Session login(String email, String password, String address) {
         String normalised = normaliseEmail(email);
-        limiter.check(normalised, address);
         Optional<AppUser> user = users.findByEmail(normalised);
+        // Counted before the (slow) password check, so parallel guesses all count
+        LoginAttemptLimiter.Attempt attempt =
+                limiter.begin(user.map(u -> u.getId().toString()).orElse(null), address);
         String hash = user.map(AppUser::getPasswordHash).orElse(dummyHash);
         boolean ok = password != null && passwordEncoder.matches(password, hash) && user.isPresent();
         if (!ok) {
-            limiter.recordFailure(normalised, address);
             throw new BadCredentialsException("Wrong email or password.");
         }
-        limiter.recordSuccess(normalised);
+        attempt.succeeded();
         return new Session(issueToken(user.get()), user.get());
     }
 

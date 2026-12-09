@@ -1,6 +1,7 @@
 package com.example.news_aggregator;
 
 import com.example.news_aggregator.model.Article;
+import com.example.news_aggregator.repository.AppUserRepository;
 import com.example.news_aggregator.service.AIFilteringService;
 import com.example.news_aggregator.service.NewsFetcherService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -39,6 +40,7 @@ class AuthFlowTest {
     @Autowired ObjectMapper json;
     @MockitoBean NewsFetcherService news;
     @MockitoBean AIFilteringService ai;
+    @Autowired AppUserRepository users;
 
     private String uniqueEmail() {
         return "reader-" + UUID.randomUUID() + "@example.com";
@@ -153,5 +155,15 @@ class AuthFlowTest {
         MvcResult res = mvc.perform(get("/api/anything")).andReturn();
         assertTrue(res.getResponse().getStatus() == 401 || res.getResponse().getStatus() == 403);
         assertEquals(200, mvc.perform(get("/api/health")).andReturn().getResponse().getStatus());
+    }
+
+    @Test
+    void aDeletedAccountsTokenCannotSaveAnything() throws Exception {
+        String email = uniqueEmail();
+        String token = register(email, "correct horse");
+        users.delete(users.findByEmail(email).orElseThrow());
+        mvc.perform(put("/api/preferences/me").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"interests\":\"AI chips\"}"))
+                .andExpect(status().isUnauthorized());
     }
 }

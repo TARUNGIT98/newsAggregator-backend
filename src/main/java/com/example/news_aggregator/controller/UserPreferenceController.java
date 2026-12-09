@@ -1,7 +1,9 @@
 package com.example.news_aggregator.controller;
 
 import com.example.news_aggregator.model.UserPreference;
+import com.example.news_aggregator.service.AuthService;
 import com.example.news_aggregator.service.UserPreferenceService;
+import org.springframework.security.authentication.CredentialsExpiredException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -20,9 +22,11 @@ public class UserPreferenceController {
     private static final int MAX_STATE_LENGTH = 200_000;
 
     private final UserPreferenceService service;
+    private final AuthService auth;
 
-    public UserPreferenceController(UserPreferenceService service) {
+    public UserPreferenceController(UserPreferenceService service, AuthService auth) {
         this.service = service;
+        this.auth = auth;
     }
 
     /** interests: comma-separated, e.g. "AI chips, Formula 1". state: the app's JSON blob. */
@@ -49,6 +53,10 @@ public class UserPreferenceController {
         String state = body.state();
         if (state != null && (state.length() > MAX_STATE_LENGTH || !state.strip().startsWith("{"))) {
             throw new IllegalArgumentException("Saved state must be a JSON object under 200 KB.");
+        }
+        // A token outlives a deleted account; don't recreate data for it
+        if (auth.findById(jwt.getSubject()).isEmpty()) {
+            throw new CredentialsExpiredException("Account no longer exists.");
         }
         return PreferencesView.of(service.save(jwt.getSubject(), interests, state));
     }

@@ -55,11 +55,18 @@ public class AuthController {
                 .orElse(ResponseEntity.status(HttpStatus.UNAUTHORIZED).build());
     }
 
-    /** Render sits behind a proxy, so the caller's address is the first X-Forwarded-For entry. */
-    private static String clientAddress(HttpServletRequest request) {
+    /**
+     * Render's proxy appends the address it saw to X-Forwarded-For, so the last entry is the
+     * real caller. Earlier entries come from the client and can be made up.
+     */
+    static String clientAddress(HttpServletRequest request) {
         String forwarded = request.getHeader("X-Forwarded-For");
         if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].strip();
+            String[] hops = forwarded.split(",");
+            String last = hops[hops.length - 1].strip();
+            if (!last.isEmpty()) {
+                return last;
+            }
         }
         return request.getRemoteAddr();
     }
